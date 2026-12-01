@@ -689,7 +689,7 @@ h1,h2,h3,h4{color:var(--ink);}
 /* ===================== Granja Ercilia — lógica de la app ===================== */
 
 /* Versión visible en Perfil: sirve para saber si el celular ya cargó la última copia. */
-const APP_VERSION = '27/11/2026';
+const APP_VERSION = '01/12/2026';
 
 /* ---------- Almacenamiento con fallback (window.storage -> localStorage -> memoria) ---------- */
 const memStore = {};
@@ -1925,6 +1925,34 @@ function emptyState(msg, cta) {
 }
 
 /* ---------- Render: Registrar ---------- */
+
+/* Totals based on existing production records; no data migration. */
+function datosReporteRegistro(periodo, fecha) {
+  let desde = fecha, hasta = fecha;
+  if (periodo === 'semana') { desde = startOfWeek(fecha); hasta = addDays(desde, 6); }
+  if (periodo === 'mes') { desde = fecha.slice(0, 7) + '-01'; hasta = ultimoDiaMes(fecha.slice(0, 7)); }
+  const lista = (state.registros || []).filter(r => r.fecha >= desde && r.fecha <= hasta);
+  return {desde, hasta, lista, agg: agregados(lista)};
+}
+function pintarReporteRegistro() {
+  const cont = document.getElementById('rr_resultado');
+  if (!cont) return;
+  const periodo = document.getElementById('rr_periodo').value;
+  const fecha = document.getElementById('rr_fecha').value || todayStr();
+  const d = datosReporteRegistro(periodo, fecha), a = d.agg;
+  const aptos = a.pequenos + a.medianos + a.grandes + a.extraGrandes;
+  const filas = [['4', a.pequenos], ['3', a.medianos], ['2', a.grandes], ['1', a.extraGrandes], ['Rotos', a.rotos], ['Sucios / descartados', a.sucios]];
+  cont.innerHTML = '<p class="modalNote">' +
+    (periodo === 'dia' ? 'Día: ' + fmtDateShort(d.desde) : periodo === 'semana' ? 'Semana: ' + fmtDateShort(d.desde) + ' al ' + fmtDateShort(d.hasta) + ' (lunes a domingo)' : 'Mes: ' + fmtMonthLabel(fecha.slice(0,7))) +
+    ' · Todos los galpones · ' + num(d.lista.length) + ' registros</p>' +
+    '<div class="statGrid">' + statCard('Total recolectado', num(a.total), 'huevos, incluidas pérdidas', 'ok') +
+    statCard('Huevos aptos', num(aptos), 'categorías 4, 3, 2 y 1', 'ok') + '</div>' +
+    '<div class="tableWrap"><table class="table"><thead><tr><th>Categoría</th><th style="text-align:right">Huevos</th></tr></thead><tbody>' +
+    filas.map(f => '<tr><td>' + f[0] + '</td><td style="text-align:right">' + num(f[1]) + '</td></tr>').join('') +
+    '</tbody></table></div>' +
+    (!d.lista.length ? '<p class="modalNote">No hay registros en este período.</p>' : '');
+}
+
 function renderRegistrar() {
   const el = document.getElementById('view-registrar');
   if (!state.galpones.length) {
@@ -1943,12 +1971,12 @@ function renderRegistrar() {
         '<label class="field"><span>Galpón / sector</span><select id="f_galpon">' + opcionesGalpon + '</select></label>' +
         '<div class="fieldGroupTitle">Clasificación por tamaño</div>' +
         '<div class="formRow2">' +
-          '<label class="field"><span>Pequeños</span><input type="number" min="0" id="f_pequenos" value="0"></label>' +
-          '<label class="field"><span>Medianos</span><input type="number" min="0" id="f_medianos" value="0"></label>' +
+          '<label class="field"><span>4</span><input type="number" min="0" id="f_pequenos" value="0"></label>' +
+          '<label class="field"><span>3</span><input type="number" min="0" id="f_medianos" value="0"></label>' +
         '</div>' +
         '<div class="formRow2">' +
-          '<label class="field"><span>Grandes</span><input type="number" min="0" id="f_grandes" value="0"></label>' +
-          '<label class="field"><span>Extra grandes</span><input type="number" min="0" id="f_extraGrandes" value="0"></label>' +
+          '<label class="field"><span>2</span><input type="number" min="0" id="f_grandes" value="0"></label>' +
+          '<label class="field"><span>1</span><input type="number" min="0" id="f_extraGrandes" value="0"></label>' +
         '</div>' +
         '<div class="fieldGroupTitle">Pérdidas</div>' +
         '<div class="formRow2">' +
@@ -1960,6 +1988,14 @@ function renderRegistrar() {
         '<div class="formTotal">Total recolectado: <strong id="f_total">0</strong> huevos</div>' +
         '<button type="submit" class="btn btn--primary">Guardar registro</button>' +
       '</form>' +
+    '</section>' +
+    '<section class="panel" id="secReporteRegistro">' +
+      '<div class="panel__head"><h3>Reporte de producción</h3></div>' +
+      '<div class="formRow2">' +
+        '<label class="field"><span>Período</span><select id="rr_periodo"><option value="dia">Día</option><option value="semana">Semana</option><option value="mes">Mes</option></select></label>' +
+        '<label class="field"><span>Fecha de referencia</span><input type="date" id="rr_fecha" value="' + todayStr() + '"></label>' +
+      '</div>' +
+      '<div id="rr_resultado"></div>' +
     '</section>' +
     '<section class="panel" id="secArmadoMaples">' +
       '<div class="panel__head"><h3>📦 Armado de maples</h3><span class="muted">Súper grandes y grandes parejos</span></div>' +
@@ -1978,6 +2014,19 @@ function renderRegistrar() {
       '</div>' +
       '<div id="listaHoy"></div>' +
     '</section>';
+
+  const rrPeriodo = document.getElementById('rr_periodo');
+  const rrFecha = document.getElementById('rr_fecha');
+  rrPeriodo.value = state.registroReportePeriodo || 'dia';
+  rrFecha.value = state.registroReporteFecha || todayStr();
+  const actualizarReporte = () => {
+    state.registroReportePeriodo = rrPeriodo.value;
+    state.registroReporteFecha = rrFecha.value || todayStr();
+    pintarReporteRegistro();
+  };
+  rrPeriodo.addEventListener('change', actualizarReporte);
+  rrFecha.addEventListener('change', actualizarReporte);
+  pintarReporteRegistro();
 
   const form = document.getElementById('formRegistro');
   const inputsNum = ['f_pequenos', 'f_medianos', 'f_grandes', 'f_extraGrandes', 'f_rotos', 'f_sucios'];
@@ -2026,6 +2075,7 @@ function renderRegistrar() {
     inputsNum.forEach(id => document.getElementById(id).value = 0);
     updateTotal();
     renderListaFiltrada(todayStr());
+    pintarReporteRegistro();
   });
 
   const fechaInput = document.getElementById('f_listafecha');
@@ -2113,7 +2163,7 @@ function renderListaFiltrada(fecha) {
     const esPropio = r.usuario === (state.perfil.nombre || state.perfil.rol);
     const puedeEditar = p.editarCualquiera || esPropio;
     const puedeBorrar = p.borrarCualquiera || esPropio;
-    const detalleTam = SIZE_KEYS.map(k => { const v = Number(r[k]) || 0; return v ? SIZE_LABELS[k].slice(0,4) + ': ' + v : ''; }).filter(Boolean).join(' · ');
+    const detalleTam = SIZE_KEYS.map(k => { const v = Number(r[k]) || 0; return v ? ({pequenos:'4',medianos:'3',grandes:'2',extraGrandes:'1'})[k] + ': ' + v : ''; }).filter(Boolean).join(' · ');
     return '<div class="regRow">' +
       '<div class="regRow__main">' +
         '<div class="regRow__top"><strong>' + r.hora + '</strong> · ' + (g ? g.nombre : 'Sin galpón') + (fecha ? '' : ' · ' + fmtDateShort(r.fecha)) + '</div>' +
@@ -2167,12 +2217,12 @@ function abrirEditarRegistroModal(id) {
         '<label class="field"><span>Galpón / sector</span><select id="ef_galpon">' + opcionesGalpon + '</select></label>' +
         '<div class="fieldGroupTitle">Clasificación por tamaño</div>' +
         '<div class="formRow2">' +
-          '<label class="field"><span>Pequeños</span><input type="number" min="0" id="ef_pequenos" value="' + (r.pequenos || 0) + '"></label>' +
-          '<label class="field"><span>Medianos</span><input type="number" min="0" id="ef_medianos" value="' + (r.medianos || 0) + '"></label>' +
+          '<label class="field"><span>4</span><input type="number" min="0" id="ef_pequenos" value="' + (r.pequenos || 0) + '"></label>' +
+          '<label class="field"><span>3</span><input type="number" min="0" id="ef_medianos" value="' + (r.medianos || 0) + '"></label>' +
         '</div>' +
         '<div class="formRow2">' +
-          '<label class="field"><span>Grandes</span><input type="number" min="0" id="ef_grandes" value="' + (r.grandes || 0) + '"></label>' +
-          '<label class="field"><span>Extra grandes</span><input type="number" min="0" id="ef_extraGrandes" value="' + (r.extraGrandes || 0) + '"></label>' +
+          '<label class="field"><span>2</span><input type="number" min="0" id="ef_grandes" value="' + (r.grandes || 0) + '"></label>' +
+          '<label class="field"><span>1</span><input type="number" min="0" id="ef_extraGrandes" value="' + (r.extraGrandes || 0) + '"></label>' +
         '</div>' +
         '<div class="fieldGroupTitle">Pérdidas</div>' +
         '<div class="formRow2">' +
