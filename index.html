@@ -720,7 +720,7 @@ h1,h2,h3,h4{color:var(--ink);}
 /* ===================== Granja Ercilia — lógica de la app ===================== */
 
 /* Versión visible en Perfil: sirve para saber si el celular ya cargó la última copia. */
-const APP_VERSION = '02/12/2026';
+const APP_VERSION = '02/12/2026 (3)';
 
 /* ---------- Almacenamiento con fallback (window.storage -> localStorage -> memoria) ---------- */
 const memStore = {};
@@ -2844,6 +2844,14 @@ function renderPedidos() {
   }
 }
 function _renderPedidosInner(el) {
+  const filtrosPrevios = {};
+  ['fp_desde','fp_hasta','fp_estado','fp_turno','fp_producto','fp_pago','fp_cliente'].forEach(id => {
+    const previo = el.querySelector('#' + id);
+    if (previo) filtrosPrevios[id] = previo.value;
+  });
+  const chipPrevio = el.querySelector('#fp_rangos .chip--on');
+  const rangoPrevio = chipPrevio ? chipPrevio.getAttribute('data-rango') : '';
+
   const hoy = todayStr();
   const p = PERMS[state.perfil.rol] || PERMS.Operario;
 
@@ -2975,15 +2983,7 @@ function _renderPedidosInner(el) {
     });
 
     lista.sort((a, b) => {
-      /* Prioridad: 1° Reservados, 2° Entregados por pagar, 3° Entregados pagados, 4° el resto */
-      function rango(pd) {
-        if (pd.estado === 'RESERVADO') return 0;
-        if (pd.estado === 'ENTREGADO') return pd.pagado ? 2 : 1;
-        return 3;
-      }
-      const rA = rango(a);
-      const rB = rango(b);
-      if (rA !== rB) return rA - rB;
+      /* Sin reordenar por estado: al marcar Entregado la tarjeta se queda en su lugar. */
       /* Fecha descendente: primero la entrega más lejana, al final la más próxima */
       const fa = a.fechaNecesaria || a.fechaReserva || '';
       const fb = b.fechaNecesaria || b.fechaReserva || '';
@@ -3035,6 +3035,8 @@ function _renderPedidosInner(el) {
   });
   const cliInput = document.getElementById('fp_cliente');
   if (cliInput) cliInput.addEventListener('input', actualizarListaPedidos);
+  Object.keys(filtrosPrevios).forEach(id => { document.getElementById(id).value = filtrosPrevios[id]; });
+  if (Object.keys(filtrosPrevios).length) setRangoActivo(rangoPrevio);
   actualizarListaPedidos();
 
   /* --- Reporte de entregas del día (Mañana / Tarde) --- */
@@ -3201,7 +3203,10 @@ function _renderPedidosInner(el) {
     }
 
     if (btn.hasAttribute('data-entregar')) {
-      await actualizarPedido(btn.getAttribute('data-entregar'), { estado: 'ENTREGADO', fechaEntrega: todayStr() });
+      /* Entrega y pago son acciones independientes. */
+      await actualizarPedido(btn.getAttribute('data-entregar'), {
+        estado: 'ENTREGADO', fechaEntrega: todayStr()
+      });
       toast('Pedido entregado ✓');
       return;
     }
@@ -3399,7 +3404,7 @@ function pedidoCard(pd, perms) {
   if (pd.producto === 'HUEVOS') {
     if (pd.presentacion === 'MAPLE') {
       cantLabel = 'maples';
-      cantDisplay = pd.cantidadPresentacion + ' maples';
+      cantDisplay = pd.cantidadPresentacion + (Number(pd.cantidadPresentacion) === 1 ? ' maple' : ' maples');
     } else {
       cantDisplay = pd.cantidadPresentacion + ' ' + (pd.presentacion === 'DOCENA' ? 'docenas' : 'medias') + ' (= ' + pd.cantidadUnidadesBase + ' u. ≈ ' + (pd.cantidadUnidadesBase / 30).toFixed(1) + ' maples)';
       cantLabel = 'maples';
