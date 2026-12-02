@@ -634,6 +634,37 @@ h1,h2,h3,h4{color:var(--ink);}
   background:#FFFFFF; border:1px solid #DFEAE6; color:#2B4652; white-space:nowrap;}
 .chipCliente b{color:#173B4D; font-weight:700;}
 .chipCliente--tarde{border-color:#EFDECB; background:#FFFCF8;}
+
+/* Daily rows: compact on mobile; full-width when printed. */
+.rr_opcion{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 16px;}
+.rr_opcion input{width:auto;}
+.rr_titulo{font-size:17px;margin:0 0 8px;}
+.rr_periodo,.rr_resumen{font-size:12px;line-height:1.5;}
+.rr_tableWrap{overflow-x:auto;}
+.rr_tabla{width:100%;min-width:680px;table-layout:fixed;border-collapse:collapse;font-size:12px;background:white;color:#172b35;}
+.rr_tabla th,.rr_tabla td{border:1px solid #8b979d;padding:7px 5px;vertical-align:top;}
+.rr_tabla th{background:#edf3ef;text-align:center;font-weight:700;}
+.rr_tabla td{height:30px;}
+.rr_num{text-align:center;}
+.rr_dia{white-space:nowrap;}
+.rr_obs{overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.4;}
+.rr_total{font-weight:700;}
+#rr_impresion{display:none;}
+@media print{
+ @page{size:A4 portrait;margin:12mm;}
+ body.rr_imprimiendo > *:not(#rr_impresion){display:none!important;}
+ body.rr_imprimiendo{background:white!important;color:black!important;margin:0!important;padding:0!important;}
+ body.rr_imprimiendo #rr_impresion{display:block!important;color:black;background:white;font-family:Arial,sans-serif;}
+ #rr_impresion .rr_titulo{font-size:16pt;}
+ #rr_impresion .rr_periodo,#rr_impresion .rr_resumen{font-size:10pt;}
+ #rr_impresion .rr_tableWrap{overflow:visible;}
+ #rr_impresion .rr_tabla{min-width:0;width:100%;font-size:9pt;}
+ #rr_impresion .rr_tabla td{height:4mm;padding:1mm 1mm;}
+ #rr_impresion .rr_tabla th{padding:2mm 1mm;}
+ #rr_impresion thead{display:table-header-group;}
+ #rr_impresion tr{break-inside:avoid;page-break-inside:avoid;}
+}
+
 </style>
 </head>
 <body>
@@ -689,7 +720,7 @@ h1,h2,h3,h4{color:var(--ink);}
 /* ===================== Granja Ercilia — lógica de la app ===================== */
 
 /* Versión visible en Perfil: sirve para saber si el celular ya cargó la última copia. */
-const APP_VERSION = '01/12/2026';
+const APP_VERSION = '02/12/2026';
 
 /* ---------- Almacenamiento con fallback (window.storage -> localStorage -> memoria) ---------- */
 const memStore = {};
@@ -1939,18 +1970,47 @@ function pintarReporteRegistro() {
   if (!cont) return;
   const periodo = document.getElementById('rr_periodo').value;
   const fecha = document.getElementById('rr_fecha').value || todayStr();
+  const blanco = document.getElementById('rr_blanco').checked;
   const d = datosReporteRegistro(periodo, fecha), a = d.agg;
-  const aptos = a.pequenos + a.medianos + a.grandes + a.extraGrandes;
-  const filas = [['4', a.pequenos], ['3', a.medianos], ['2', a.grandes], ['1', a.extraGrandes], ['Rotos', a.rotos], ['Sucios / descartados', a.sucios]];
-  cont.innerHTML = '<p class="modalNote">' +
-    (periodo === 'dia' ? 'Día: ' + fmtDateShort(d.desde) : periodo === 'semana' ? 'Semana: ' + fmtDateShort(d.desde) + ' al ' + fmtDateShort(d.hasta) + ' (lunes a domingo)' : 'Mes: ' + fmtMonthLabel(fecha.slice(0,7))) +
-    ' · Todos los galpones · ' + num(d.lista.length) + ' registros</p>' +
-    '<div class="statGrid">' + statCard('Total recolectado', num(a.total), 'huevos, incluidas pérdidas', 'ok') +
-    statCard('Huevos aptos', num(aptos), 'categorías 4, 3, 2 y 1', 'ok') + '</div>' +
-    '<div class="tableWrap"><table class="table"><thead><tr><th>Categoría</th><th style="text-align:right">Huevos</th></tr></thead><tbody>' +
-    filas.map(f => '<tr><td>' + f[0] + '</td><td style="text-align:right">' + num(f[1]) + '</td></tr>').join('') +
-    '</tbody></table></div>' +
-    (!d.lista.length ? '<p class="modalNote">No hay registros en este período.</p>' : '');
+  const keys = ['extraGrandes', 'grandes', 'medianos', 'pequenos', 'rotos', 'sucios'];
+  const filas = [];
+  for (let f = d.desde; f <= d.hasta; f = addDays(f, 1)) {
+    const registros = d.lista.filter(r => r.fecha === f);
+    const agg = agregados(registros);
+    const obs = registros.map(r => {
+      if (!r.observaciones) return '';
+      const galpon = state.galpones.find(g => g.id === r.galponId);
+      return (registros.length > 1 && galpon ? galpon.nombre + ': ' : '') + r.observaciones;
+    }).filter(Boolean).join(' · ');
+    filas.push('<tr><td class="rr_dia">' + fmtDateShort(f) + '</td>' +
+      keys.map(k => '<td class="rr_num">' + (blanco || !registros.length ? '' : num(agg[k])) + '</td>').join('') +
+      '<td class="rr_obs">' + (blanco ? '' : escapeHtml(obs)) + '</td></tr>');
+  }
+  cont.innerHTML = '<div class="rr_documento"><h2 class="rr_titulo">Granja Ercilia · Producción</h2>' +
+    '<p class="rr_periodo">' + (periodo === 'dia' ? 'Día: ' + fmtDateShort(d.desde) : periodo === 'semana' ? 'Semana: ' + fmtDateShort(d.desde) + ' al ' + fmtDateShort(d.hasta) + ' (lunes a domingo)' : 'Mes: ' + fmtMonthLabel(fecha.slice(0,7))) +
+    ' · Todos los galpones' + (blanco ? ' · Planilla en blanco' : '') + '</p>' +
+    '<div class="rr_tableWrap"><table class="rr_tabla"><colgroup><col style="width:12%">' +
+    keys.map(() => '<col style="width:8%">').join('') + '<col style="width:40%"></colgroup>' +
+    '<thead><tr><th>Día</th><th>1</th><th>2</th><th>3</th><th>4</th><th>Rotos</th><th>Sucios</th><th>Observaciones</th></tr></thead>' +
+    '<tbody>' + filas.join('') + '<tr class="rr_total"><td>Total</td>' +
+    keys.map(k => '<td class="rr_num">' + (blanco ? '' : num(a[k])) + '</td>').join('') + '<td></td></tr></tbody></table></div>' +
+    (!blanco ? '<p class="rr_resumen">Total recolectado: <strong>' + num(a.total) + '</strong> huevos · Huevos aptos: <strong>' + num(a.pequenos + a.medianos + a.grandes + a.extraGrandes) + '</strong></p>' : '') + '</div>';
+}
+function imprimirReporteRegistro() {
+  pintarReporteRegistro();
+  const previo = document.getElementById('rr_impresion');
+  if (previo) previo.remove();
+  const area = document.createElement('div');
+  area.id = 'rr_impresion';
+  area.appendChild(document.querySelector('#rr_resultado .rr_documento').cloneNode(true));
+  document.body.appendChild(area);
+  document.body.classList.add('rr_imprimiendo');
+  const limpiar = () => {
+    document.body.classList.remove('rr_imprimiendo');
+    area.remove();
+  };
+  window.addEventListener('afterprint', limpiar, {once:true});
+  window.print();
 }
 
 function renderRegistrar() {
@@ -1995,7 +2055,9 @@ function renderRegistrar() {
         '<label class="field"><span>Período</span><select id="rr_periodo"><option value="dia">Día</option><option value="semana">Semana</option><option value="mes">Mes</option></select></label>' +
         '<label class="field"><span>Fecha de referencia</span><input type="date" id="rr_fecha" value="' + todayStr() + '"></label>' +
       '</div>' +
+      '<label class="rr_opcion"><input type="checkbox" id="rr_blanco"> Planilla en blanco para completar a mano</label>' +
       '<div id="rr_resultado"></div>' +
+      '<button type="button" class="btn btn--primary" id="rr_imprimir" style="margin-top:12px">Imprimir planilla</button>' +
     '</section>' +
     '<section class="panel" id="secArmadoMaples">' +
       '<div class="panel__head"><h3>📦 Armado de maples</h3><span class="muted">Súper grandes y grandes parejos</span></div>' +
@@ -2026,6 +2088,8 @@ function renderRegistrar() {
   };
   rrPeriodo.addEventListener('change', actualizarReporte);
   rrFecha.addEventListener('change', actualizarReporte);
+  document.getElementById('rr_blanco').addEventListener('change', pintarReporteRegistro);
+  document.getElementById('rr_imprimir').addEventListener('click', imprimirReporteRegistro);
   pintarReporteRegistro();
 
   const form = document.getElementById('formRegistro');
