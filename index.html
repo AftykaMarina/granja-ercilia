@@ -730,7 +730,7 @@ h1,h2,h3,h4{color:var(--ink);}
 /* ===================== Granja Ercilia — lógica de la app ===================== */
 
 /* Versión visible en Perfil: sirve para saber si el celular ya cargó la última copia. */
-const APP_VERSION = '14/12/2026 (3)';
+const APP_VERSION = '14/12/2026 (4)';
 
 /* ---------- Almacenamiento con fallback (window.storage -> localStorage -> memoria) ---------- */
 const memStore = {};
@@ -2847,8 +2847,8 @@ const ESTADO_LABEL = { RESERVADO: 'Reservado', ENTREGADO: 'Entregado', CANCELADO
 const ESTADO_COLOR = { RESERVADO: '#C8956A', ENTREGADO: '#22C55E', CANCELADO: '#EF4444' };
 
 
-function datosReporteVentas(periodo, fecha) {
-  let desde = fecha, hasta = fecha;
+function datosReporteVentas(periodo, fecha, fechaHasta) {
+  let desde = fecha, hasta = periodo === 'rango' ? fechaHasta : fecha;
   if (periodo === 'semana') { desde = startOfWeek(fecha); hasta = addDays(desde, 6); }
   if (periodo === 'mes') { desde = fecha.slice(0,7) + '-01'; hasta = ultimoDiaMes(fecha.slice(0,7)); }
   const lista = (state.pedidos || []).filter(pd => {
@@ -2863,20 +2863,27 @@ function datosReporteVentas(periodo, fecha) {
   });
   return {desde,hasta,lista,total,cobrado,pendiente,sinPrecio};
 }
-function pintarReporteVentas() {
-  const cont = document.getElementById('rv_resultado');
+function pintarReporteVentas(destino) {
+  const enCaja = destino === 'caja';
+  const cont = document.getElementById(enCaja ? 'cv_resultado' : 'rv_resultado');
   if (!cont) return;
-  const periodo = document.getElementById('rv_periodo').value;
-  const fecha = document.getElementById('rv_fecha').value || todayStr();
-  state.reporteVentas = {periodo,fecha};
-  const d = datosReporteVentas(periodo,fecha);
+  const periodo = enCaja ? 'rango' : document.getElementById('rv_periodo').value;
+  const fecha = enCaja ? document.getElementById('cv_desde').value : document.getElementById('rv_fecha').value || todayStr();
+  const hasta = enCaja ? document.getElementById('cv_hasta').value : undefined;
+  if (enCaja) {
+    state.ventasCajaRango = {desde:fecha,hasta};
+    const invalido = !fecha || !hasta || fecha > hasta;
+    document.getElementById('cv_imprimir').disabled = invalido;
+    if (invalido) { cont.innerHTML = '<p class="modalNote">Elegí ambas fechas. Desde no puede ser posterior a Hasta.</p>'; return; }
+  } else { state.reporteVentas = {periodo,fecha}; }
+  const d = datosReporteVentas(periodo,fecha,hasta);
   const filas = d.lista.map(pd => {
     const n = Number(pd.cantidadPresentacion) || 0;
     const unidad = pd.producto === 'MIEL' ? (n === 1 ? ' frasco' : ' frascos') : pd.presentacion === 'DOCENA' ? (n === 1 ? ' docena' : ' docenas') : pd.presentacion === 'MAPLE' ? (n === 1 ? ' maple' : ' maples') : (n === 1 ? ' media docena' : ' medias docenas');
     return '<tr><td>' + fmtDateShort(fechaIngresoPedido(pd).slice(0,10)) + '</td><td>' + escapeHtml(pd.clienteNombre || 'Sin nombre') + '</td><td>' + escapeHtml(pd.producto === 'HUEVOS' ? 'Huevos' : pd.producto === 'MIEL' ? 'Miel' : pd.producto || 'Otro') + '</td><td>' + num(n) + unidad + '</td><td class="rv_importe">' + (Number(pd.precioTotal) > 0 ? money(Number(pd.precioTotal)) : 'Sin precio') + '</td><td>' + (pd.pagado ? 'Pagado' : 'Pendiente') + '</td><td>' + escapeHtml(pd.pagado && pd.metodoPago ? METODO_PAGO_LABEL[pd.metodoPago] || pd.metodoPago : '—') + '</td></tr>';
   });
   cont.innerHTML = '<div class="rr_documento rv_documento"><h2 class="rr_titulo">Granja Ercilia · Reporte de ventas</h2>' +
-    '<p class="rr_periodo">' + (periodo === 'dia' ? 'Día: ' + fmtDateShort(d.desde) : periodo === 'semana' ? 'Semana: ' + fmtDateShort(d.desde) + ' al ' + fmtDateShort(d.hasta) + ' (lunes a domingo)' : 'Mes: ' + fmtMonthLabel(fecha.slice(0,7))) + '</p>' +
+    '<p class="rr_periodo">' + (periodo === 'rango' ? 'Desde ' + fmtDateShort(d.desde) + ' hasta ' + fmtDateShort(d.hasta) + ' (ambas fechas incluidas)' : periodo === 'dia' ? 'Día: ' + fmtDateShort(d.desde) : periodo === 'semana' ? 'Semana: ' + fmtDateShort(d.desde) + ' al ' + fmtDateShort(d.hasta) + ' (lunes a domingo)' : 'Mes: ' + fmtMonthLabel(fecha.slice(0,7))) + '</p>' +
     '<p class="rr_resumen">Pedidos entregados: <strong>' + num(d.lista.length) + '</strong></p>' +
     '<div class="rr_tableWrap"><table class="rr_tabla rv_tabla"><colgroup><col style="width:9%"><col style="width:23%"><col style="width:10%"><col style="width:15%"><col style="width:14%"><col style="width:13%"><col style="width:16%"></colgroup>' +
     '<thead><tr><th>Día</th><th>Cliente</th><th>Producto</th><th>Cantidad</th><th>Importe</th><th>Pago</th><th>Medio de pago</th></tr></thead><tbody>' +
@@ -2886,12 +2893,14 @@ function pintarReporteVentas() {
     (d.sinPrecio ? '<p class="rr_resumen"><strong>Atención:</strong> ' + d.sinPrecio + ' pedido(s) sin precio. Sus importes no están incluidos en los totales.</p>' : '') +
     '<p class="rr_resumen">Ventas según fecha de entrega. No incluye reservas ni cancelaciones. El pago refleja el estado actual de esas ventas, no los cobros realizados durante el período.</p></div>';
 }
-function imprimirReporteVentas() {
-  pintarReporteVentas();
+function imprimirReporteVentas(destino) {
+  const enCaja = destino === 'caja';
+  pintarReporteVentas(destino);
+  if (enCaja && document.getElementById('cv_imprimir').disabled) return;
   const previo = document.getElementById('rr_impresion');
   if (previo) previo.remove();
   const area = document.createElement('div'); area.id = 'rr_impresion';
-  area.appendChild(document.querySelector('#rv_resultado .rr_documento').cloneNode(true));
+  area.appendChild(document.querySelector((enCaja ? '#cv_resultado' : '#rv_resultado') + ' .rr_documento').cloneNode(true));
   document.body.appendChild(area); document.body.classList.add('rr_imprimiendo');
   window.addEventListener('afterprint', () => { document.body.classList.remove('rr_imprimiendo'); area.remove(); }, {once:true});
   window.print();
@@ -3654,6 +3663,17 @@ function renderCaja() {
       '</div>' +
     '</section>' +
 
+    '<section class="panel" id="secVentasCaja">' +
+      '<div class="panel__head"><h3>Ventas entre fechas</h3></div>' +
+      '<p class="cajaNota">Consultá lo vendido por fecha de entrega. Incluye ambas fechas y no cambia las cuentas mensuales de arriba.</p>' +
+      '<div class="formRow2">' +
+        '<label class="field"><span>Desde</span><input type="date" id="cv_desde" value="' + (state.ventasCajaRango ? state.ventasCajaRango.desde : mes + '-01') + '"></label>' +
+        '<label class="field"><span>Hasta</span><input type="date" id="cv_hasta" value="' + (state.ventasCajaRango ? state.ventasCajaRango.hasta : esMesActual ? todayStr() : ultimoDiaMes(mes)) + '"></label>' +
+      '</div>' +
+      '<div id="cv_resultado"></div>' +
+      '<button type="button" class="btn btn--primary" id="cv_imprimir" style="margin-top:12px">Imprimir ventas entre fechas</button>' +
+    '</section>' +
+
     '<section class="panel">' +
       '<div class="panel__head"><h3>Costo real de producción</h3></div>' +
       '<p class="cajaNota" style="margin:0 0 10px">Se calcula sobre los huevos clasificados por tamaño. Los rotos y sucios quedan fuera de la cantidad vendible.</p>' +
@@ -3751,6 +3771,10 @@ function renderCaja() {
         ? '<canvas id="chartCaja" height="220"></canvas>'
         : emptyState('Cuando cargues ventas y gastos vas a ver acá la comparación mes a mes.', null)) +
     '</section>';
+
+  ['cv_desde','cv_hasta'].forEach(id => document.getElementById(id).addEventListener('change', () => pintarReporteVentas('caja')));
+  document.getElementById('cv_imprimir').addEventListener('click', () => imprimirReporteVentas('caja'));
+  pintarReporteVentas('caja');
 
   /* --- eventos --- */
   document.getElementById('cj_mes').addEventListener('change', (e) => {
