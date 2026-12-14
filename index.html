@@ -730,7 +730,7 @@ h1,h2,h3,h4{color:var(--ink);}
 /* ===================== Granja Ercilia — lógica de la app ===================== */
 
 /* Versión visible en Perfil: sirve para saber si el celular ya cargó la última copia. */
-const APP_VERSION = '14/12/2026 (4)';
+const APP_VERSION = '14/12/2026 (5)';
 
 /* ---------- Almacenamiento con fallback (window.storage -> localStorage -> memoria) ---------- */
 const memStore = {};
@@ -2884,11 +2884,13 @@ function pintarReporteVentas(destino) {
   });
   cont.innerHTML = '<div class="rr_documento rv_documento"><h2 class="rr_titulo">Granja Ercilia · Reporte de ventas</h2>' +
     '<p class="rr_periodo">' + (periodo === 'rango' ? 'Desde ' + fmtDateShort(d.desde) + ' hasta ' + fmtDateShort(d.hasta) + ' (ambas fechas incluidas)' : periodo === 'dia' ? 'Día: ' + fmtDateShort(d.desde) : periodo === 'semana' ? 'Semana: ' + fmtDateShort(d.desde) + ' al ' + fmtDateShort(d.hasta) + ' (lunes a domingo)' : 'Mes: ' + fmtMonthLabel(fecha.slice(0,7))) + '</p>' +
+    (enCaja ? '' : (
     '<p class="rr_resumen">Pedidos entregados: <strong>' + num(d.lista.length) + '</strong></p>' +
     '<div class="rr_tableWrap"><table class="rr_tabla rv_tabla"><colgroup><col style="width:9%"><col style="width:23%"><col style="width:10%"><col style="width:15%"><col style="width:14%"><col style="width:13%"><col style="width:16%"></colgroup>' +
     '<thead><tr><th>Día</th><th>Cliente</th><th>Producto</th><th>Cantidad</th><th>Importe</th><th>Pago</th><th>Medio de pago</th></tr></thead><tbody>' +
     (filas.length ? filas.join('') : '<tr><td colspan="7">No hay ventas entregadas en este período.</td></tr>') +
-    '</tbody></table></div>' +
+    '</tbody></table></div>'
+    )) +
     '<div class="rv_totales"><p>Total vendido: <strong>' + money(d.total) + '</strong></p><p>De esas ventas, cobrado: <strong>' + money(d.cobrado) + '</strong></p><p>Pendiente de cobrar: <strong>' + money(d.pendiente) + '</strong></p></div>' +
     (d.sinPrecio ? '<p class="rr_resumen"><strong>Atención:</strong> ' + d.sinPrecio + ' pedido(s) sin precio. Sus importes no están incluidos en los totales.</p>' : '') +
     '<p class="rr_resumen">Ventas según fecha de entrega. No incluye reservas ni cancelaciones. El pago refleja el estado actual de esas ventas, no los cobros realizados durante el período.</p></div>';
