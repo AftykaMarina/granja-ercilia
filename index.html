@@ -665,6 +665,16 @@ h1,h2,h3,h4{color:var(--ink);}
  #rr_impresion tr{break-inside:avoid;page-break-inside:avoid;}
 }
 
+
+.rv_tabla{min-width:800px;}
+.rv_tabla td{overflow-wrap:anywhere;line-height:1.35;}
+.rv_importe{text-align:right;}
+.rv_totales{font-size:13px;line-height:1.5;margin-top:12px;}
+.rv_totales p{margin:5px 0;}
+@media print{
+ #rr_impresion .rv_tabla{font-size:8.5pt;min-width:0;}
+ #rr_impresion .rv_totales{font-size:10pt;break-inside:avoid;}
+}
 </style>
 </head>
 <body>
@@ -720,7 +730,7 @@ h1,h2,h3,h4{color:var(--ink);}
 /* ===================== Granja Ercilia — lógica de la app ===================== */
 
 /* Versión visible en Perfil: sirve para saber si el celular ya cargó la última copia. */
-const APP_VERSION = '14/12/2026 (2)';
+const APP_VERSION = '14/12/2026 (3)';
 
 /* ---------- Almacenamiento con fallback (window.storage -> localStorage -> memoria) ---------- */
 const memStore = {};
@@ -2836,6 +2846,57 @@ function drawPesajesChart(canvasId) {
 const ESTADO_LABEL = { RESERVADO: 'Reservado', ENTREGADO: 'Entregado', CANCELADO: 'Cancelado' };
 const ESTADO_COLOR = { RESERVADO: '#C8956A', ENTREGADO: '#22C55E', CANCELADO: '#EF4444' };
 
+
+function datosReporteVentas(periodo, fecha) {
+  let desde = fecha, hasta = fecha;
+  if (periodo === 'semana') { desde = startOfWeek(fecha); hasta = addDays(desde, 6); }
+  if (periodo === 'mes') { desde = fecha.slice(0,7) + '-01'; hasta = ultimoDiaMes(fecha.slice(0,7)); }
+  const lista = (state.pedidos || []).filter(pd => {
+    const f = fechaIngresoPedido(pd).slice(0,10);
+    return pd.estado === 'ENTREGADO' && f >= desde && f <= hasta;
+  }).slice().sort((a,b) => fechaIngresoPedido(a).localeCompare(fechaIngresoPedido(b)) || (a.clienteNombre || '').localeCompare(b.clienteNombre || ''));
+  let total = 0, cobrado = 0, pendiente = 0, sinPrecio = 0;
+  lista.forEach(pd => {
+    const importe = Number(pd.precioTotal) || 0;
+    if (!(importe > 0)) sinPrecio++;
+    else { total += importe; if (pd.pagado) cobrado += importe; else pendiente += importe; }
+  });
+  return {desde,hasta,lista,total,cobrado,pendiente,sinPrecio};
+}
+function pintarReporteVentas() {
+  const cont = document.getElementById('rv_resultado');
+  if (!cont) return;
+  const periodo = document.getElementById('rv_periodo').value;
+  const fecha = document.getElementById('rv_fecha').value || todayStr();
+  state.reporteVentas = {periodo,fecha};
+  const d = datosReporteVentas(periodo,fecha);
+  const filas = d.lista.map(pd => {
+    const n = Number(pd.cantidadPresentacion) || 0;
+    const unidad = pd.producto === 'MIEL' ? (n === 1 ? ' frasco' : ' frascos') : pd.presentacion === 'DOCENA' ? (n === 1 ? ' docena' : ' docenas') : pd.presentacion === 'MAPLE' ? (n === 1 ? ' maple' : ' maples') : (n === 1 ? ' media docena' : ' medias docenas');
+    return '<tr><td>' + fmtDateShort(fechaIngresoPedido(pd).slice(0,10)) + '</td><td>' + escapeHtml(pd.clienteNombre || 'Sin nombre') + '</td><td>' + escapeHtml(pd.producto === 'HUEVOS' ? 'Huevos' : pd.producto === 'MIEL' ? 'Miel' : pd.producto || 'Otro') + '</td><td>' + num(n) + unidad + '</td><td class="rv_importe">' + (Number(pd.precioTotal) > 0 ? money(Number(pd.precioTotal)) : 'Sin precio') + '</td><td>' + (pd.pagado ? 'Pagado' : 'Pendiente') + '</td><td>' + escapeHtml(pd.pagado && pd.metodoPago ? METODO_PAGO_LABEL[pd.metodoPago] || pd.metodoPago : '—') + '</td></tr>';
+  });
+  cont.innerHTML = '<div class="rr_documento rv_documento"><h2 class="rr_titulo">Granja Ercilia · Reporte de ventas</h2>' +
+    '<p class="rr_periodo">' + (periodo === 'dia' ? 'Día: ' + fmtDateShort(d.desde) : periodo === 'semana' ? 'Semana: ' + fmtDateShort(d.desde) + ' al ' + fmtDateShort(d.hasta) + ' (lunes a domingo)' : 'Mes: ' + fmtMonthLabel(fecha.slice(0,7))) + '</p>' +
+    '<p class="rr_resumen">Pedidos entregados: <strong>' + num(d.lista.length) + '</strong></p>' +
+    '<div class="rr_tableWrap"><table class="rr_tabla rv_tabla"><colgroup><col style="width:9%"><col style="width:23%"><col style="width:10%"><col style="width:15%"><col style="width:14%"><col style="width:13%"><col style="width:16%"></colgroup>' +
+    '<thead><tr><th>Día</th><th>Cliente</th><th>Producto</th><th>Cantidad</th><th>Importe</th><th>Pago</th><th>Medio de pago</th></tr></thead><tbody>' +
+    (filas.length ? filas.join('') : '<tr><td colspan="7">No hay ventas entregadas en este período.</td></tr>') +
+    '</tbody></table></div>' +
+    '<div class="rv_totales"><p>Total vendido: <strong>' + money(d.total) + '</strong></p><p>De esas ventas, cobrado: <strong>' + money(d.cobrado) + '</strong></p><p>Pendiente de cobrar: <strong>' + money(d.pendiente) + '</strong></p></div>' +
+    (d.sinPrecio ? '<p class="rr_resumen"><strong>Atención:</strong> ' + d.sinPrecio + ' pedido(s) sin precio. Sus importes no están incluidos en los totales.</p>' : '') +
+    '<p class="rr_resumen">Ventas según fecha de entrega. No incluye reservas ni cancelaciones. El pago refleja el estado actual de esas ventas, no los cobros realizados durante el período.</p></div>';
+}
+function imprimirReporteVentas() {
+  pintarReporteVentas();
+  const previo = document.getElementById('rr_impresion');
+  if (previo) previo.remove();
+  const area = document.createElement('div'); area.id = 'rr_impresion';
+  area.appendChild(document.querySelector('#rv_resultado .rr_documento').cloneNode(true));
+  document.body.appendChild(area); document.body.classList.add('rr_imprimiendo');
+  window.addEventListener('afterprint', () => { document.body.classList.remove('rr_imprimiendo'); area.remove(); }, {once:true});
+  window.print();
+}
+
 function renderPedidos() {
   const el = document.getElementById('view-pedidos');
   if (!el) { console.error('view-pedidos NOT FOUND in DOM'); return; }
@@ -2957,7 +3018,23 @@ function _renderPedidosInner(el) {
         '<div id="fp_resumen" style="margin-top:6px"></div>' +
         '<div id="fp_lista"></div>' +
       '</section>';
-    })();
+    })() +
+    '<section class="panel" id="secReporteVentas">' +
+      '<div class="panel__head"><h3>Reporte de ventas para imprimir</h3></div>' +
+      '<div class="formRow2">' +
+        '<label class="field"><span>Período</span><select id="rv_periodo"><option value="dia">Día</option><option value="semana">Semana</option><option value="mes">Mes</option></select></label>' +
+        '<label class="field"><span>Fecha de referencia</span><input type="date" id="rv_fecha" value="' + hoy + '"></label>' +
+      '</div>' +
+      '<div id="rv_resultado"></div>' +
+      '<button type="button" class="btn btn--primary" id="rv_imprimir" style="margin-top:12px">Imprimir reporte de ventas</button>' +
+    '</section>';
+
+  const rvConfig = state.reporteVentas || {periodo:'mes',fecha:hoy};
+  document.getElementById('rv_periodo').value = rvConfig.periodo;
+  document.getElementById('rv_fecha').value = rvConfig.fecha;
+  ['rv_periodo','rv_fecha'].forEach(id => document.getElementById(id).addEventListener('change', pintarReporteVentas));
+  document.getElementById('rv_imprimir').addEventListener('click', imprimirReporteVentas);
+  pintarReporteVentas();
 
   /* --- Lista de pedidos filtrable (unificada) --- */
   function actualizarListaPedidos() {
