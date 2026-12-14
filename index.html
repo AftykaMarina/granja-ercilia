@@ -720,7 +720,7 @@ h1,h2,h3,h4{color:var(--ink);}
 /* ===================== Granja Ercilia — lógica de la app ===================== */
 
 /* Versión visible en Perfil: sirve para saber si el celular ya cargó la última copia. */
-const APP_VERSION = '14/12/2026';
+const APP_VERSION = '14/12/2026 (2)';
 
 /* ---------- Almacenamiento con fallback (window.storage -> localStorage -> memoria) ---------- */
 const memStore = {};
@@ -1745,7 +1745,7 @@ function htmlPedidosPorDia() {
   for (let i = 0; i < DIAS; i++) {
     const fecha = addDays(hoy, i);
     const delDia = (state.pedidos || []).filter(pd => {
-      if (pd.estado === 'CANCELADO') return false;
+      if (pd.estado !== 'RESERVADO') return false;
       return (pd.fechaNecesaria || pd.fechaReserva) === fecha;
     });
     const man = delDia.filter(pd => (pd.turno || 'MANANA') === 'MANANA');
@@ -1848,12 +1848,6 @@ function renderInicio() {
       '<div class="hero__row"><span class="hero__chip">' + num(r.maplesVendidos) + ' maples vendidos</span></div>' +
     '</section>' +
     '<section class="panel">' +
-      '<div class="panel__head"><h3>🚚 Qué entregar cada día</h3><span class="muted">Próximos 7 días</span></div>' +
-      htmlPedidosPorDia() +
-      '<button type="button" class="btn btn--ghost btn--sm" id="btnVerPedidos" style="width:auto;margin-top:10px">Ver todos los pedidos</button>' +
-      '<p class="modalNote" style="margin-top:10px">Cuenta por fecha de entrega. No incluye cancelados; los pedidos sin turno cargado cuentan como Mañana.</p>' +
-    '</section>' +
-    '<section class="panel">' +
       '<div class="panel__head"><h3>Período</h3></div>' +
       '<label class="field" style="margin:0"><span>Consultar mes</span><input type="month" id="inicio_mes" value="' + mes + '"></label>' +
     '</section>' +
@@ -1897,8 +1891,6 @@ function renderInicio() {
       '</tbody></table></div>' +
     '</section>';
 
-  const btnVerPedidos = document.getElementById('btnVerPedidos');
-  if (btnVerPedidos) btnVerPedidos.addEventListener('click', () => setTab('pedidos'));
   const inputMes = document.getElementById('inicio_mes');
   if (inputMes) inputMes.addEventListener('change', () => {
     if (!inputMes.value) return;
@@ -2908,10 +2900,10 @@ function _renderPedidosInner(el) {
   const puedeStock = PERMS[state.perfil.rol] && PERMS[state.perfil.rol].stock;
 
   el.innerHTML =
-    '<section class="panel" id="secEntregasDia">' +
-      '<div class="panel__head"><h3>🚚 Entregas del día</h3></div>' +
-      '<label class="field"><span>Fecha a entregar</span><input type="date" id="ed_fecha" value="' + hoy + '"></label>' +
-      '<div id="ed_resultado"></div>' +
+    '<section class="panel" id="secPedidosPorDia">' +
+      '<div class="panel__head"><h3>🚚 Qué entregar cada día</h3><span class="muted">Próximos 7 días</span></div>' +
+      htmlPedidosPorDia() +
+      '<p class="modalNote">Sólo pedidos pendientes de entrega. Al marcar Entregado, desaparece de este resumen y sigue en la lista general. El pago se marca por separado.</p>' +
     '</section>' +
 
     '<section class="panel">' +
@@ -3050,65 +3042,6 @@ function _renderPedidosInner(el) {
   Object.keys(filtrosPrevios).forEach(id => { document.getElementById(id).value = filtrosPrevios[id]; });
   if (Object.keys(filtrosPrevios).length) setRangoActivo(rangoPrevio);
   actualizarListaPedidos();
-
-  /* --- Reporte de entregas del día (Mañana / Tarde) --- */
-  function textoCantidad(pd) {
-    if (pd.producto === 'HUEVOS') {
-      if (pd.presentacion === 'MAPLE') return pd.cantidadPresentacion + (Number(pd.cantidadPresentacion) === 1 ? ' maple' : ' maples');
-      return pd.cantidadPresentacion + ' ' + (pd.presentacion === 'DOCENA' ? 'docenas' : 'medias') + ' (' + pd.cantidadUnidadesBase + ' u.)';
-    }
-    return pd.cantidadPresentacion + ' frascos';
-  }
-  function bloqueTurno(fecha, turnoId) {
-    const pedidosTurno = state.pedidos.filter(pd =>
-      pd.estado === 'RESERVADO' &&
-      (pd.fechaNecesaria || pd.fechaReserva) === fecha &&
-      (pd.turno || 'MANANA') === turnoId
-    ).sort((a, b) => (a.clienteNombre || '').localeCompare(b.clienteNombre || ''));
-
-    const maples = pedidosTurno.filter(pd => pd.producto === 'HUEVOS')
-      .reduce((s, pd) => s + (pd.presentacion === 'MAPLE' ? pd.cantidadPresentacion : Math.round(pd.cantidadUnidadesBase / 30 * 10) / 10), 0);
-    const frascos = pedidosTurno.filter(pd => pd.producto === 'MIEL')
-      .reduce((s, pd) => s + pd.cantidadPresentacion, 0);
-
-    const resumenPartes = [];
-    if (maples) resumenPartes.push(num(maples) + ' maples');
-    if (frascos) resumenPartes.push(num(frascos) + ' frascos');
-    const resumen = resumenPartes.length ? resumenPartes.join(' · ') : 'sin pedidos';
-
-    const icono = turnoId === 'MANANA' ? '🌅' : '🌇';
-    let html = '<div style="margin-top:12px">' +
-      '<div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid rgba(200,149,106,0.25);padding-bottom:5px;margin-bottom:8px">' +
-        '<strong style="font-size:15px">' + icono + ' ' + TURNO_LABEL[turnoId] + '</strong>' +
-        '<span style="color:var(--yolk);font-weight:600;font-size:13px">' + resumen + '</span>' +
-      '</div>';
-    if (pedidosTurno.length) {
-      html += '<table class="tbl"><thead><tr><th>Cliente</th><th>Producto</th><th>Cantidad</th></tr></thead><tbody>' +
-        pedidosTurno.map(pd => '<tr>' +
-          '<td>' + escapeHtml(pd.clienteNombre || '—') + '</td>' +
-          '<td>' + (pd.producto === 'HUEVOS' ? 'Huevos' : 'Miel') + '</td>' +
-          '<td>' + textoCantidad(pd) + '</td>' +
-        '</tr>').join('') +
-        '</tbody></table>';
-    } else {
-      html += '<p class="muted" style="margin:0">No hay entregas para este turno.</p>';
-    }
-    html += '</div>';
-    return html;
-  }
-  function actualizarEntregasDia() {
-    const fecha = document.getElementById('ed_fecha').value;
-    const cont = document.getElementById('ed_resultado');
-    if (!cont) return;
-    if (!fecha) { cont.innerHTML = '<p class="muted">Elegí una fecha.</p>'; return; }
-    const info = stockInfoParaFecha(fecha);
-    cont.innerHTML =
-      '<p class="muted" style="margin:6px 0 0">Reservas a entregar el <strong>' + fmtDateShort(fecha) + '</strong> · stock efectivo: ' + num(info.efec) + ' maples</p>' +
-      bloqueTurno(fecha, 'MANANA') +
-      bloqueTurno(fecha, 'TARDE');
-  }
-  document.getElementById('ed_fecha').addEventListener('change', actualizarEntregasDia);
-  actualizarEntregasDia();
 
   /* --- Lógica del formulario --- */
   const selProducto = document.getElementById('pd_producto');
