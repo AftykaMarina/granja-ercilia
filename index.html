@@ -720,7 +720,7 @@ h1,h2,h3,h4{color:var(--ink);}
 /* ===================== Granja Ercilia — lógica de la app ===================== */
 
 /* Versión visible en Perfil: sirve para saber si el celular ya cargó la última copia. */
-const APP_VERSION = '02/12/2026 (3)';
+const APP_VERSION = '14/12/2026';
 
 /* ---------- Almacenamiento con fallback (window.storage -> localStorage -> memoria) ---------- */
 const memStore = {};
@@ -1862,8 +1862,8 @@ function renderInicio() {
       statCard('Ingresos por ventas', money(r.ingresos), 'huevos y otros productos', 'ok') +
       statCard('Ganancia estimada', money(r.ganancia), 'ingresos menos gastos cargados', r.ganancia >= 0 ? 'ok' : 'danger') +
       statCard('Maples producidos', num(r.producidos), 'huevos aptos ÷ 30', 'ok') +
-      statCard('Pico de postura de hoy', pctPostura(pctHoy), subHoy, pctHoy === null || posturaExcedida(pctHoy) ? 'warn' : pctHoy >= 80 ? 'ok' : pctHoy >= 60 ? 'warn' : 'danger') +
-      statCard('Pico de postura promedio', pctPostura(promPct), subProm, promPct === null || promExcede ? 'warn' : promPct >= 80 ? 'ok' : promPct >= 60 ? 'warn' : 'danger') +
+      statCard('Pico de postura de hoy', pctPostura(pctHoy), subHoy, pctHoy === null || posturaExcedida(pctHoy) ? 'warn' : pctHoy > 90 ? 'ok' : pctHoy >= 80 ? 'warn' : 'danger') +
+      statCard('Pico de postura promedio', pctPostura(promPct), subProm, promPct === null || promExcede ? 'warn' : promPct > 90 ? 'ok' : promPct >= 80 ? 'warn' : 'danger') +
       statCard('Pedidos pendientes', num(pedidosPendientes), 'reservados para este mes', pedidosPendientes ? 'warn' : 'ok') +
     '</section>' +
     (galponesNoPonen().length
@@ -1882,7 +1882,7 @@ function renderInicio() {
         : emptyState('Todavía no hay registros de producción en las últimas 2 semanas.', null)) +
       '<p class="modalNote">' +
         'Cada barra es el pico de postura de ese día (huevos juntados ÷ gallinas ponedoras). ' +
-        'Verde: 80% o más · amarillo: entre 60% y 80% · rojo: menos de 60%. Los días sin carga quedan en blanco.' +
+        'Verde: más del 90% · amarillo: del 80% al 90% inclusive · colorado: menos del 80%. Los días sin carga quedan en blanco.' +
         (promDias14 !== null ? ' Promedio de las 2 semanas: <strong>' + pct(Math.min(100, promDias14)) + '</strong> (' + dias14Cargados.length + ' de ' + DIAS_POSTURA + ' días cargados).' : '') +
         (mejorDia14 ? ' Mejor día: <strong>' + fmtDateShort(mejorDia14.fecha) + '</strong> con ' + pctPostura(mejorDia14.pct) + '.' : '') +
       '</p>' +
@@ -1915,7 +1915,7 @@ function renderInicio() {
         datasets: [{
           label: 'Pico de postura',
           data: dias14.map(d => d.pct === null ? null : Number(Math.min(100, d.pct).toFixed(1))),
-          backgroundColor: dias14.map(d => d.pct === null ? 'rgba(148,163,184,0.18)' : d.pct >= 80 ? '#78B99A' : d.pct >= 60 ? '#F2C14E' : '#D97783'),
+          backgroundColor: dias14.map(d => d.pct === null ? 'rgba(148,163,184,0.18)' : d.pct > 90 ? '#78B99A' : d.pct >= 80 ? '#F2C14E' : '#D97783'),
           borderRadius: 6,
           maxBarThickness: 26
         }]
@@ -1973,10 +1973,17 @@ function pintarReporteRegistro() {
   const blanco = document.getElementById('rr_blanco').checked;
   const d = datosReporteRegistro(periodo, fecha), a = d.agg;
   const keys = ['extraGrandes', 'grandes', 'medianos', 'pequenos', 'rotos', 'sucios'];
+  const posturas = posturasPorFecha(d.lista);
+  const porFecha = {};
+  posturas.forEach(p => { porFecha[p.fecha] = p; });
+  const promedio = posturas.length ? posturas.reduce((t,p) => t + p.porcentaje, 0) / posturas.length : null;
   const filas = [];
   for (let f = d.desde; f <= d.hasta; f = addDays(f, 1)) {
     const registros = d.lista.filter(r => r.fecha === f);
     const agg = agregados(registros);
+    const post = porFecha[f];
+    const color = !post ? '' : post.porcentaje > 90 ? '#166534' : post.porcentaje >= 80 ? '#854d0e' : '#b91c1c';
+    const detalle = post ? num(post.huevos) + ' huevos / ' + num(post.aves) + ' gallinas ponedoras' : 'Sin datos suficientes de gallinas ponedoras';
     const obs = registros.map(r => {
       if (!r.observaciones) return '';
       const galpon = state.galpones.find(g => g.id === r.galponId);
@@ -1984,17 +1991,22 @@ function pintarReporteRegistro() {
     }).filter(Boolean).join(' · ');
     filas.push('<tr><td class="rr_dia">' + fmtDateShort(f) + '</td>' +
       keys.map(k => '<td class="rr_num">' + (blanco || !registros.length ? '' : num(agg[k])) + '</td>').join('') +
+      '<td class="rr_num rr_postura" title="' + escapeHtml(detalle) + '" style="color:' + color + '">' +
+        (blanco || !registros.length ? '' : post ? pct(post.porcentaje) + (posturaExcedida(post.porcentaje) ? ' *' : '') : '—') + '</td>' +
       '<td class="rr_obs">' + (blanco ? '' : escapeHtml(obs)) + '</td></tr>');
   }
   cont.innerHTML = '<div class="rr_documento"><h2 class="rr_titulo">Granja Ercilia · Producción</h2>' +
     '<p class="rr_periodo">' + (periodo === 'dia' ? 'Día: ' + fmtDateShort(d.desde) : periodo === 'semana' ? 'Semana: ' + fmtDateShort(d.desde) + ' al ' + fmtDateShort(d.hasta) + ' (lunes a domingo)' : 'Mes: ' + fmtMonthLabel(fecha.slice(0,7))) +
     ' · Todos los galpones' + (blanco ? ' · Planilla en blanco' : '') + '</p>' +
-    '<div class="rr_tableWrap"><table class="rr_tabla"><colgroup><col style="width:12%">' +
-    keys.map(() => '<col style="width:8%">').join('') + '<col style="width:40%"></colgroup>' +
-    '<thead><tr><th>Día</th><th>1</th><th>2</th><th>3</th><th>4</th><th>Rotos</th><th>Sucios</th><th>Observaciones</th></tr></thead>' +
+    '<div class="rr_tableWrap"><table class="rr_tabla"><colgroup><col style="width:10%">' +
+    keys.map(() => '<col style="width:7%">').join('') + '<col style="width:16%"><col style="width:32%"></colgroup>' +
+    '<thead><tr><th>Día</th><th>1</th><th>2</th><th>3</th><th>4</th><th>Rotos</th><th>Sucios</th><th>Pico de postura (%)</th><th>Observaciones</th></tr></thead>' +
     '<tbody>' + filas.join('') + '<tr class="rr_total"><td>Total</td>' +
-    keys.map(k => '<td class="rr_num">' + (blanco ? '' : num(a[k])) + '</td>').join('') + '<td></td></tr></tbody></table></div>' +
-    (!blanco ? '<p class="rr_resumen">Total recolectado: <strong>' + num(a.total) + '</strong> huevos · Huevos aptos: <strong>' + num(a.pequenos + a.medianos + a.grandes + a.extraGrandes) + '</strong></p>' : '') + '</div>';
+    keys.map(k => '<td class="rr_num">' + (blanco ? '' : num(a[k])) + '</td>').join('') + '<td></td><td></td></tr></tbody></table></div>' +
+    (!blanco ? '<p class="rr_resumen">Total recolectado: <strong>' + num(a.total) + '</strong> huevos · Huevos aptos: <strong>' + num(a.pequenos + a.medianos + a.grandes + a.extraGrandes) + '</strong>' +
+      (promedio !== null ? ' · Promedio de postura: <strong>' + pct(promedio) + '</strong> (' + num(posturas.length) + ' días con datos)' : '') + '</p>' : '') +
+    '<p class="rr_resumen">Postura diaria = huevos recolectados ÷ gallinas ponedoras × 100. Se usa el mismo cálculo de Inicio: último registro de cada galpón en el día; se excluyen galpones de pollitos. — indica que faltan datos de ponedoras. Los porcentajes no se suman.</p>' +
+    (!blanco && posturas.some(p => posturaExcedida(p.porcentaje)) ? '<p class="rr_resumen">* Postura superior al 100%: revisar huevos y cantidad de gallinas cargados.</p>' : '') + '</div>';
 }
 function imprimirReporteRegistro() {
   pintarReporteRegistro();
