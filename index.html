@@ -216,6 +216,9 @@ p{margin:0;}
 /* ============ Forms ============ */
 .form{display:flex; flex-direction:column; gap:13px;}
 .formRow2{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+.amCant{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:6px;}
+.amCant .field{font-size:12px; text-align:center; min-width:0;}
+.amCant input{text-align:center; padding:9px 4px; width:100%; min-width:0; box-sizing:border-box;}
 @media(max-width:440px){.formRow2{grid-template-columns:1fr;}}
 .field{display:flex; flex-direction:column; gap:6px; font-size:12.5px; color:var(--ink-soft);}
 .field input, .field select, .field textarea{
@@ -730,7 +733,7 @@ h1,h2,h3,h4{color:var(--ink);}
 /* ===================== Granja Ercilia — lógica de la app ===================== */
 
 /* Versión visible en Perfil: sirve para saber si el celular ya cargó la última copia. */
-const APP_VERSION = '14/12/2026 (5)';
+const APP_VERSION = '14/12/2026 (6)';
 
 /* ---------- Almacenamiento con fallback (window.storage -> localStorage -> memoria) ---------- */
 const memStore = {};
@@ -2079,6 +2082,16 @@ function renderRegistrar() {
         '<label class="field"><span>Fecha</span><input type="date" id="am_fecha" value="' + todayStr() + '"></label>' +
         '<label class="field"><span>Cantidad de maples</span><input type="number" min="1" max="60" id="am_maples" value="' + (Number(state.maplesConfig.maples) || 7) + '"></label>' +
       '</div>' +
+      '<div class="fieldGroupTitle">Huevos disponibles (podés ajustarlos)</div>' +
+      '<div id="am_cantidades" class="amCant">' +
+        '<label class="field"><span>1</span><input type="number" min="0" inputmode="numeric" id="am_uno" value="0"></label>' +
+        '<label class="field"><span>2</span><input type="number" min="0" inputmode="numeric" id="am_dos" value="0"></label>' +
+        '<label class="field"><span>3</span><input type="number" min="0" inputmode="numeric" id="am_tres" value="0"></label>' +
+        '<label class="field"><span>4</span><input type="number" min="0" inputmode="numeric" id="am_cuatro" value="0"></label>' +
+      '</div>' +
+      '<div>' +
+      '</div>' +
+      '<button type="button" class="btn btn--ghost btn--sm" id="btnArmadoReset" style="width:auto;margin-bottom:10px">Volver a los del día</button>' +
       '<div id="am_resultado"></div>' +
       '<button type="button" class="btn btn--ghost" id="btnGuardarMaples" style="margin-top:10px;">Guardar cantidad de maples</button>' +
     '</section>' +
@@ -2154,6 +2167,10 @@ function renderRegistrar() {
     updateTotal();
     renderListaFiltrada(todayStr());
     pintarReporteRegistro();
+    if (!(state.armadoAjustes || {})[document.getElementById('am_fecha').value || todayStr()]) {
+      cargarCantidadesArmado(document.getElementById('am_fecha').value);
+    }
+    pintarArmadoMaples();
   });
 
   const fechaInput = document.getElementById('f_listafecha');
@@ -2171,7 +2188,19 @@ function renderRegistrar() {
   const amMaples = document.getElementById('am_maples');
   const amFecha = document.getElementById('am_fecha');
   if (amMaples) amMaples.addEventListener('input', pintarArmadoMaples);
-  if (amFecha) amFecha.addEventListener('change', pintarArmadoMaples);
+  if (amFecha) amFecha.addEventListener('change', () => { cargarCantidadesArmado(amFecha.value); pintarArmadoMaples(); });
+  ['am_uno', 'am_dos', 'am_tres', 'am_cuatro'].forEach(id => {
+    const inp = document.getElementById(id);
+    if (inp) inp.addEventListener('input', () => { guardarAjusteArmado(); pintarArmadoMaples(); });
+  });
+  const btnArmadoReset = document.getElementById('btnArmadoReset');
+  if (btnArmadoReset) btnArmadoReset.addEventListener('click', () => {
+    if (state.armadoAjustes) delete state.armadoAjustes[amFecha.value || todayStr()];
+    cargarCantidadesArmado(amFecha.value);
+    pintarArmadoMaples();
+    toast('Cantidades del día');
+  });
+  cargarCantidadesArmado(todayStr());
   const btnGuardarMaples = document.getElementById('btnGuardarMaples');
   if (btnGuardarMaples) btnGuardarMaples.addEventListener('click', async () => {
     const n = Math.max(1, Math.floor(Number(document.getElementById('am_maples').value) || 7));
@@ -2187,37 +2216,68 @@ function renderRegistrar() {
 /* Panel: cómo repartir los huevos de un día en los maples armados.
    Súper grandes y grandes se reparten parejo entre todos los maples,
    y los medianos completan los lugares que quedan hasta 30. */
+function cantidadesDelDia(fecha) {
+  const a = agregados(state.registros.filter(r => r.fecha === fecha));
+  return { uno: Number(a.extraGrandes) || 0, dos: Number(a.grandes) || 0, tres: Number(a.medianos) || 0, cuatro: Number(a.pequenos) || 0 };
+}
+function guardarAjusteArmado() {
+  const fecha = (document.getElementById('am_fecha') || {}).value || todayStr();
+  const val = id => Number((document.getElementById(id) || {}).value) || 0;
+  if (!state.armadoAjustes) state.armadoAjustes = {};
+  state.armadoAjustes[fecha] = { uno: val('am_uno'), dos: val('am_dos'), tres: val('am_tres'), cuatro: val('am_cuatro') };
+}
+function cargarCantidadesArmado(fecha) {
+  const f = fecha || todayStr();
+  const aj = (state.armadoAjustes || {})[f];
+  const c = aj || cantidadesDelDia(f);
+  const poner = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  poner('am_uno', c.uno); poner('am_dos', c.dos); poner('am_tres', c.tres); poner('am_cuatro', c.cuatro);
+}
+
+/* Panel: cómo repartir los huevos de un día en los maples armados.
+   Súper grandes y grandes se reparten parejo entre todos los maples,
+   y los medianos completan los lugares que quedan hasta 30.
+   Las cantidades se pueden ajustar a mano para sumar los que quedaron del día anterior. */
 function pintarArmadoMaples() {
   const cont = document.getElementById('am_resultado');
   if (!cont) return;
   const fecha = (document.getElementById('am_fecha') || {}).value || todayStr();
   const maples = Math.max(1, Math.floor(Number((document.getElementById('am_maples') || {}).value) || 7));
-  const regs = state.registros.filter(r => r.fecha === fecha);
-  const agg = agregados(regs);
+  const val = id => Number((document.getElementById(id) || {}).value) || 0;
+  const hayInputs = !!document.getElementById('am_uno');
+  const delDia = cantidadesDelDia(fecha);
+  const cant = hayInputs
+    ? { uno: val('am_uno'), dos: val('am_dos'), tres: val('am_tres'), cuatro: val('am_cuatro') }
+    : delDia;
+  const agg = { extraGrandes: cant.uno, grandes: cant.dos, medianos: cant.tres };
+  const total = cant.uno + cant.dos + cant.tres + cant.cuatro;
 
-  if (!agg.total) {
-    cont.innerHTML = emptyState('No hay producción cargada el ' + fmtDateShort(fecha) + '.', null);
+  if (!total) {
+    cont.innerHTML = emptyState('No hay huevos para armar el ' + fmtDateShort(fecha) + '. Cargá un registro o poné las cantidades a mano.', null);
     return;
   }
 
   const a = calcularArmadoMaples(agg, maples);
   const llenos = a.lugaresUnoDos <= 30;
   const porMaple = a.unoPorMaple + a.dosPorMaple + a.tresPorMaple;
-  const sobra = [a.sobraUno > 0 ? num(a.sobraUno) + ' súper grandes' : '', a.sobraDos > 0 ? num(a.sobraDos) + ' grandes' : '', a.sobraTres > 0 ? num(a.sobraTres) + ' medianos' : ''].filter(Boolean);
+  const sobra = [a.sobraUno > 0 ? num(a.sobraUno) + ' del 1' : '', a.sobraDos > 0 ? num(a.sobraDos) + ' del 2' : '', a.sobraTres > 0 ? num(a.sobraTres) + ' del 3' : ''].filter(Boolean);
+  const ajustado = ['uno', 'dos', 'tres', 'cuatro'].some(k => Number(cant[k]) !== Number(delDia[k]));
 
   cont.innerHTML =
     '<div class="muted" style="font-size:13px;margin:4px 0 10px">' +
-      'Juntaste el ' + fmtDateShort(fecha) + ': <strong>' + num(a.dispUno) + '</strong> súper grandes · <strong>' + num(a.dispDos) + '</strong> grandes · <strong>' + num(a.dispTres) + '</strong> medianos.' +
+      'Para armar el ' + fmtDateShort(fecha) + ': <strong>' + num(a.dispUno) + '</strong> del 1 · <strong>' + num(a.dispDos) + '</strong> del 2 · <strong>' + num(a.dispTres) + '</strong> del 3' +
+      (cant.cuatro ? ' · <strong>' + num(cant.cuatro) + '</strong> del 4 (no entran en los maples)' : '') + '.' +
+      (ajustado ? ' <span style="color:#C8956A">Ajustado a mano.</span>' : '') +
     '</div>' +
     '<div class="statGrid">' +
-      statCard('Súper grandes (1)', num(a.unoPorMaple), 'por cada maple', 'ok') +
-      statCard('Grandes (2)', num(a.dosPorMaple), 'por cada maple', 'ok') +
-      statCard('Medianos (3)', num(a.tresPorMaple), 'por cada maple · completan los 30', 'warn') +
+      statCard('Del 1 por maple', num(a.unoPorMaple), 'súper grandes, parejo', 'ok') +
+      statCard('Del 2 por maple', num(a.dosPorMaple), 'grandes, parejo', 'ok') +
+      statCard('Del 3 por maple', num(a.tresPorMaple), 'completan los 30', 'warn') +
     '</div>' +
     '<p class="modalNote">' +
-      'Cada maple sale con <strong>' + num(porMaple) + ' huevos</strong> (' + num(a.maples) + ' maples en total).' +
-      (sobra.length ? ' No entran: ' + sobra.join(', ') + '.' : ' Entra todo en los maples.') +
-      (a.faltaTres > 0 ? ' <strong style="color:#EF4444">Faltan ' + num(a.faltaTres) + ' medianos</strong> para completar los maples.' : '') +
+      'Cada maple sale con <strong>' + num(porMaple) + ' huevos</strong> (' + num(a.maples) + ' maples en total, ' + num(a.totalLugares) + ' lugares).' +
+      (sobra.length ? ' No entran: ' + sobra.join(', ') + '.' : (a.faltaTres > 0 ? '' : ' Entra todo en los maples.')) +
+      (a.faltaTres > 0 ? ' <strong style="color:#EF4444">Faltan ' + num(a.faltaTres) + ' del 3</strong> para completar los maples: bajá la cantidad de maples o sumá del 3.' : '') +
       (llenos ? '' : ' <strong style="color:#EF4444">Cada maple se pasa de 30:</strong> subí la cantidad de maples.') +
     '</p>';
 }
